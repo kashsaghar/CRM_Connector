@@ -1,5 +1,9 @@
 """HubSpot OAuth flow and CRM client (contacts read + score write-back)."""
+import base64
+import hashlib
+import hmac
 import secrets
+import time
 from datetime import datetime, timedelta, timezone
 from typing import List, Optional, Tuple
 from urllib.parse import urlencode
@@ -80,6 +84,36 @@ def store_token_response(token_response: dict) -> None:
         refresh_token=token_response.get("refresh_token"),
         expires_at=expires_at,
     )
+
+
+SIGNATURE_MAX_AGE_SECONDS = 300  # reject requests whose timestamp is older than this (replay protection)
+
+
+def verify_webhook_signature(
+    method: str, url: str, body: str, timestamp_header: str, signature_header: str
+) -> bool:
+    """Verify a HubSpot v3 webhook signature.
+
+    v3 signs HMAC-SHA256(method + url + body + timestamp) with the app's
+    client secret, base64-encoded. The timestamp (ms since epoch) must also
+    be recent, to reject replayed requests.
+    """
+    try:
+        timestamp_ms = int(timestamp_header)
+    except (TypeError, ValueError):
+        return False
+    age_seconds = abs(time.time() * 1000 - timestamp_ms) / 1000
+    if age_seconds > SIGNATURE_MAX_AGE_SECONDS:
+        return False
+
+    source_string = f"{method}{url}{body}{timestamp_header}"
+    digest = hmac.new(
+        settings.hubspot_client_secret.encode("utf-8"),
+        source_string.encode("utf-8"),
+        hashlib.sha256,
+    ).digest()
+    computed_signature = base64.b64encode(digest).decode("utf-8")
+    return hmac.compare_digest(computed_signature, signature_header)
 
 
 def _row_to_contact(row: dict) -> Contact:
