@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>CRM AI Connector</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 900px; margin: 2rem auto; padding: 0 1rem; color: #1a1a1a; }
+    h1 { font-size: 1.4rem; }
+    .connect-row { display: flex; gap: 0.75rem; margin-bottom: 1.5rem; }
+    .connect-row a, .connect-row button { padding: 0.5rem 1rem; border-radius: 6px; border: 1px solid #ccc; background: #f5f5f5; cursor: pointer; text-decoration: none; color: #1a1a1a; }
+    .connect-row button:disabled { opacity: 0.5; cursor: not-allowed; }
+    table { width: 100%; border-collapse: collapse; margin-top: 1rem; }
+    th, td { text-align: left; padding: 0.4rem 0.6rem; border-bottom: 1px solid #e5e5e5; font-size: 0.9rem; }
+    .score-Hot { color: #c0392b; font-weight: 600; }
+    .score-Warm { color: #d68910; font-weight: 600; }
+    .score-Cold { color: #2874a6; font-weight: 600; }
+    #status { margin-left: 0.5rem; font-size: 0.9rem; color: #555; }
+    label.force { font-size: 0.9rem; margin-left: 0.5rem; }
+  </style>
+</head>
+<body>
+  <h1>CRM AI Connector</h1>
+
+  <div class="connect-row">
+    <a href="/connect/hubspot">Connect HubSpot</a>
+    <a href="/connect/salesforce">Connect Salesforce</a>
+    <select id="crm">
+      <option value="hubspot">HubSpot</option>
+      <option value="salesforce">Salesforce</option>
+    </select>
+    <button id="score-all">Score All</button>
+    <label class="force"><input type="checkbox" id="force"> re-score already-scored contacts</label>
+    <span id="status"></span>
+  </div>
+
+  <table id="contacts-table">
+    <thead>
+      <tr>
+        <th>Name</th>
+        <th>Email</th>
+        <th>Title</th>
+        <th>Company</th>
+        <th>AI Score</th>
+        <th>AI Summary</th>
+      </tr>
+    </thead>
+    <tbody></tbody>
+  </table>
+
+  <script>
+    const statusEl = document.getElementById('status');
+    const tbody = document.querySelector('#contacts-table tbody');
+    const crmSelect = document.getElementById('crm');
+
+    function renderContacts(contacts) {
+      tbody.innerHTML = '';
+      for (const c of contacts) {
+        const row = document.createElement('tr');
+        const scoreClass = c.ai_score ? `score-${c.ai_score}` : '';
+        row.innerHTML = `
+          <td>${c.name ?? ''}</td>
+          <td>${c.email ?? ''}</td>
+          <td>${c.title ?? ''}</td>
+          <td>${c.company ?? ''}</td>
+          <td class="${scoreClass}">${c.ai_score ?? '-'}</td>
+          <td>${c.ai_summary ?? ''}</td>
+        `;
+        tbody.appendChild(row);
+      }
+    }
+
+    async function loadContacts() {
+      statusEl.textContent = 'Loading contacts...';
+      try {
+        const res = await fetch(`/contacts?crm=${crmSelect.value}`);
+        if (!res.ok) throw new Error((await res.json()).detail || res.statusText);
+        renderContacts(await res.json());
+        statusEl.textContent = '';
+      } catch (err) {
+        statusEl.textContent = `Could not load contacts: ${err.message}`;
+      }
+    }
+
+    document.getElementById('score-all').addEventListener('click', async () => {
+      const force = document.getElementById('force').checked;
+      statusEl.textContent = 'Scoring contacts, this may take a moment...';
+      try {
+        const res = await fetch(`/score?crm=${crmSelect.value}&force=${force}`, { method: 'POST' });
+        if (!res.ok) throw new Error((await res.json()).detail || res.statusText);
+        const data = await res.json();
+        statusEl.textContent = `Scored ${data.scored_count} contact(s).`;
+        await loadContacts();
+      } catch (err) {
+        statusEl.textContent = `Scoring failed: ${err.message}`;
+      }
+    });
+
+    crmSelect.addEventListener('change', loadContacts);
+    loadContacts();
+  </script>
+</body>
+</html>
